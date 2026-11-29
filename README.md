@@ -59,11 +59,21 @@ Với Antigravity, mở Customizations và kiểm tra plugin `figma-to-android` 
 
 ### Phía Figma (1 lần mỗi máy)
 
+> Cần chạy `./scripts/install.sh` trước (hoặc làm bước chạy tay bên dưới) để build ra `code.js` — file này không commit trong repo. Nếu Figma báo `ENOENT ... code.js`, hãy chạy `npm install && npm run build`.
+
 1. Mở Figma **Desktop** và một file design (file bạn có quyền chạy plugin; nếu chỉ xem được thì duplicate về Drafts).
 2. Menu **Plugins → Development → Import plugin from manifest...** → chọn `manifest.json` trong thư mục clone.
 3. Chạy **Design Live Bridge** và **giữ cửa sổ plugin mở** (chấm xanh = đã kết nối).
 
-Bridge server **tự khởi động** khi agent gọi tool `figma_*` lần đầu. Muốn chạy tay: `./scripts/start-bridge.sh`.
+Bridge server **tự khởi động** khi agent gọi tool `figma_*` lần đầu.
+
+#### Chạy tay không qua `install.sh`
+
+```bash
+npm install && npm run build     # tạo code.js cho Figma plugin
+npm install --prefix bridge      # cài dependency cho bridge server
+./scripts/start-bridge.sh        # hoặc: npm run bridge
+```
 
 ## Dùng trong repo app
 
