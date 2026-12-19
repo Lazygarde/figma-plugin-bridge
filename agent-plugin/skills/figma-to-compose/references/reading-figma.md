@@ -2,6 +2,20 @@
 
 The output is Figma REST-compatible JSON for the node, plus `variables` (resolved tokens) at the top level.
 
+## Simplified format
+
+`figma_get_node` with `format: "simplified"` returns `{ document, globalVars, tokens, stats }`. It uses far fewer tokens than the raw JSON. The rules below still apply, with these differences:
+
+- Hidden nodes and hidden paints are already removed (pass `includeHidden: true` to keep them).
+- `fills` / `strokes` keep the bottom-to-top order. Colors are hex (`#RRGGBBAA` when not opaque). A bound variable shows as `token: "<name>"`.
+- A string value such as `"fills": "fill_1"` or `"style": "text_1"` is a key into `globalVars.styles` (styles used by 2+ nodes).
+- `styleNames` holds named Figma styles (`text`, `fill`, `effect`). `boundVariables` maps a property (for example `itemSpacing`) to a token name. A value `unresolved:VariableID:...` could not be resolved: treat it as unmapped and tell the user.
+- Mixed-style text keeps `characterStyleOverrides` (one style id per character) and `styleOverrideTable`: build an `AnnotatedString`.
+- Instances carry `componentName` (variant, for example `Size=Large, State=Default`), `componentSetName`, `componentProperties` and `overrides`.
+- `exportAs: "SVG"` marks a vector-only icon group whose children were removed: export it with `figma_export_image` (`format: "SVG"`).
+- `tokens` lists only the tokens used, with collection, type, per-mode values and `codeSyntax`.
+- Prototype actions are reduced to `interactionsCount`. Use `figma_get_reactions` for details.
+
 ## Painting order
 
 - `fills` and `strokes` arrays go from the bottom layer to the top layer. The last visible paint is what you see.
@@ -20,6 +34,7 @@ The output is Figma REST-compatible JSON for the node, plus `variables` (resolve
 
 - `type: INSTANCE` is a component instance. `componentId` and the top-level `components` / `componentSets` give the component name and variant (for example `Type=Square, Size=Large, Style=Primary`). Look it up in `design/figma-components.json`.
 - `overrides` lists the properties changed from the main component. Only those differ from the component default.
+- `figma_get_component` on the instance or its component set gives `variantGroupProperties` (all values of each variant property) and `componentPropertyDefinitions` (type, default, options). Use them to design the Composable's parameters.
 - Nested instances are common (button > content > label). Several layers can carry radius, fill and stroke. Work out which one is actually visible before copying values.
 
 ## Geometry

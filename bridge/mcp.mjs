@@ -87,6 +87,8 @@ server.registerTool('figma_get_node', {
     id: idArg,
     depth: z.number().int().min(0).max(20).optional().describe('Child levels to include (default 10)'),
     resolveVariables: z.boolean().optional().describe('Resolve VariableIDs to token names (default true)'),
+    format: z.enum(['raw', 'simplified']).optional().describe('raw = Figma REST JSON as-is (default). simplified = compact view: hidden nodes dropped, repeated styles in globalVars.styles, vector-only groups marked exportAs SVG, only used tokens listed. Uses far fewer tokens.'),
+    includeHidden: z.boolean().optional().describe('simplified only: include nodes with visible:false (default false)'),
   },
 }, (a) => call('get_node', a));
 
@@ -126,6 +128,21 @@ server.registerTool('figma_get_styles', {
   description: 'Local paint, text and effect (shadow) styles.',
   inputSchema: {},
 }, () => call('get_styles'));
+
+server.registerTool('figma_get_component', {
+  description: 'Component info. For a COMPONENT_SET: variants, variantGroupProperties and componentPropertyDefinitions (e.g. State=Disabled as Compose params). For a COMPONENT: its variantProperties and parentSet. For an INSTANCE: main component (id, key, remote), variantProperties, componentProperties and overrides. Defaults to the selection.',
+  inputSchema: { id: idArg },
+}, (a) => call('get_component', a));
+
+server.registerTool('figma_get_annotations', {
+  description: 'Dev-handoff annotations (label, labelMarkdown, measured properties, category) on a node and its subtree. Defaults to the selection.',
+  inputSchema: { id: idArg },
+}, (a) => call('get_annotations', a));
+
+server.registerTool('figma_get_reactions', {
+  description: 'Prototype reactions (trigger and actions: navigation, destination name, transition, URL) on a node and its subtree. Defaults to the selection.',
+  inputSchema: { id: idArg },
+}, (a) => call('get_reactions', a));
 
 await server.connect(new StdioServerTransport());
 

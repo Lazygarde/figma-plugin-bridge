@@ -16,7 +16,9 @@ description: Implement or update Android Jetpack Compose UI from a Figma design.
 1. **Locate the node.** Node id from the user or link (`node-id=12-34` becomes `12:34`). If none is given, use the selection (`figma_get_selection`). To browse: `figma_get_pages`, then `figma_get_metadata` with a page id and small `depth`.
 2. **Survey cheaply.** `figma_get_metadata` (depth 2-3) to see the layer tree and sizes. Split big screens into sections and handle one section at a time.
 3. **Get the reference image.** `figma_export_image` (scale 2). Look at it before reading JSON.
-4. **Get details.** `figma_get_node` with the smallest useful `depth`. Variables are resolved by default: aliases carry a token `name`, and `variables` holds per-mode values and `codeSyntax`.
+4. **Get details.** `figma_get_node` with the smallest useful `depth`. Variables are resolved by default: aliases carry a token `name`, and `variables` holds per-mode values and `codeSyntax`. For big frames, pass `format: "simplified"` (see [reading-figma](references/reading-figma.md#simplified-format)); fall back to the default raw format when a value you need is missing.
+   - **Components:** for an instance or component set, call `figma_get_component` to get variants and properties. Map variant properties (for example `State=Disabled`) and component properties to Composable parameters instead of separate composables.
+   - **Designer intent:** `figma_get_annotations` (handoff notes, often behavior the layers do not show) and `figma_get_reactions` (prototype navigation and transitions) on the screen node.
 5. **Fetch assets.** If there are image fills (`imageRef`, `IMAGE` paints) use `figma_list_image_fills` then `figma_export_image_fills`. Icons/vectors: `figma_export_image` with `format: "SVG"` on the icon node.
 6. **Map to the project.** Tokens through `design/figma-tokens.json`, components through `design/figma-components.json`. Prefer an existing composable. Read [layout-mapping](references/layout-mapping.md) for layout and responsive rules.
 7. **Write the code.** Follow the repo's architecture and naming (see its `AGENTS.md`).

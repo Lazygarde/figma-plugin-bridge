@@ -10,6 +10,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { simplifyNodeResponse } from './simplify.mjs';
 
 const PORT = Number(process.env.PORT || 3055);
 const HOST = '127.0.0.1';
@@ -76,8 +77,13 @@ function callPlugin(cmd, args = {}) {
 }
 
 /** Turn a plugin reply into a JSON-friendly result; image bytes are saved to disk instead of returned inline. */
-function finalize(cmd, reply) {
+function finalize(cmd, reply, args) {
   if (!reply.ok) throw new Error(reply.error || 'Plugin error');
+
+  // Opt-in token-saving view of a node (see simplify.mjs). Default (no format / 'raw') is unchanged.
+  if (cmd === 'get_node' && args?.format === 'simplified') {
+    return simplifyNodeResponse(reply.data, { includeHidden: args.includeHidden === true });
+  }
 
   // Several files (image fills): written to <OUT_DIR>/fills/, paths returned next to the plugin data.
   if (Array.isArray(reply.files)) {
@@ -137,7 +143,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof cmd !== 'string') return send(400, { ok: false, error: 'cmd is required' });
       log('call', cmd, JSON.stringify(args ?? {}));
       const reply = await callPlugin(cmd, args ?? {});
-      return send(200, { ok: true, result: finalize(cmd, reply) });
+      return send(200, { ok: true, result: finalize(cmd, reply, args) });
     } catch (e) {
       return send(200, { ok: false, error: e instanceof Error ? e.message : String(e) });
     }

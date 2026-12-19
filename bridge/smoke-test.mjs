@@ -28,6 +28,9 @@ ws.on('message', (raw) => {
     reply.data = { images: [{ imageRef: 'abc', fileName: 'fill_abc.png', width: 1, height: 1 }] };
     reply.files = [{ name: 'fill_abc.png', mime: 'image/png', base64: PNG_1x1 }];
   }
+  else if (m.cmd === 'get_component') reply.data = { id: m.args.id ?? '1:1', name: 'Button', type: 'COMPONENT_SET', variants: [], componentPropertyDefinitions: {} };
+  else if (m.cmd === 'get_annotations') reply.data = { root: { id: '1:1', name: 'Login' }, truncated: false, items: [] };
+  else if (m.cmd === 'get_reactions') reply.data = { root: { id: '1:1', name: 'Login' }, truncated: false, items: [] };
   else { reply.ok = false; reply.error = 'Unknown command: ' + m.cmd; }
   ws.send(JSON.stringify(reply));
 });
@@ -52,9 +55,11 @@ assert(noHdr.status === 403, 'request without x-bridge header is rejected');
 const client = new Client({ name: 'smoke', version: '0' });
 await client.connect(new StdioClientTransport({ command: 'node', args: [path.join(dir, 'mcp.mjs')], env: { ...process.env, BRIDGE_URL: BASE } }));
 const tools = (await client.listTools()).tools.map((t) => t.name);
-assert(['figma_get_node', 'figma_resolve_variables', 'figma_list_image_fills', 'figma_export_image_fills'].every((t) => tools.includes(t)) && tools.length === 11, 'MCP lists tools: ' + tools.join(', '));
+assert(['figma_get_node', 'figma_resolve_variables', 'figma_list_image_fills', 'figma_export_image_fills', 'figma_get_component', 'figma_get_annotations', 'figma_get_reactions'].every((t) => tools.includes(t)) && tools.length === 14, 'MCP lists tools: ' + tools.join(', '));
 const r = await client.callTool({ name: 'figma_get_node', arguments: { id: '9:9' } });
 assert(JSON.parse(r.content[0].text).document.id === '9:9', 'MCP figma_get_node round-trip');
+const comp = await client.callTool({ name: 'figma_get_component', arguments: { id: '7:7' } });
+assert(JSON.parse(comp.content[0].text).type === 'COMPONENT_SET', 'MCP figma_get_component round-trip');
 
 await client.close();
 ws.close();
