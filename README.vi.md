@@ -66,7 +66,7 @@ Agent sẽ clone repo, chạy script cài cho chính nó, chuẩn bị repo app 
 - `figma_export_image`, `figma_list_image_fills`, `figma_export_image_fills` - ảnh render và ảnh gốc
 - `figma_compare_images`, `figma_compare_node` - so pixel
 
-### Ghi (cần `FIGMA_WRITE=1` và **Allow write** trong cửa sổ plugin)
+### Ghi (bị từ chối cho tới khi tick **Allow write** trong cửa sổ plugin)
 
 - `figma_build_tree`, `figma_batch`, `figma_update`, `figma_delete`, `figma_clone`, `figma_reparent`, `figma_group`, `figma_ungroup` - dựng và sửa node
 - `figma_create_page`, `figma_set_page`, `figma_select`, `figma_list_fonts`, `figma_load_fonts`, `figma_import_svg`, `figma_import_image` - page, font, asset
@@ -75,7 +75,7 @@ Agent sẽ clone repo, chạy script cài cho chính nó, chuẩn bị repo app 
 - `figma_set_annotations`, `figma_reference_overlay`, `figma_remove_overlay` - handoff và kiểm tra
 - `figma_exec` - chạy code plugin tuỳ ý; cần thêm `FIGMA_EXEC=1` và **Allow exec**
 
-Cách bật ghi: [docs/SETUP.vi.md#tool-ghi](docs/SETUP.vi.md#tool-ghi).
+Tool ghi có sẵn mặc định; đặt `FIGMA_WRITE=0` để ẩn. Chi tiết: [docs/SETUP.vi.md#tool-ghi](docs/SETUP.vi.md#tool-ghi).
 
 ## Phát triển
 

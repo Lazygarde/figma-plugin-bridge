@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 //   node bridge/live-write-test.mjs
 const BR = path.dirname(fileURLToPath(import.meta.url));
 const c = new Client({ name: 'wtest', version: '0' });
-await c.connect(new StdioClientTransport({ command: 'node', args: [BR + '/mcp.mjs'], env: { ...process.env, FIGMA_WRITE: '1' }, stderr: 'ignore' }));
+await c.connect(new StdioClientTransport({ command: 'node', args: [BR + '/mcp.mjs'], env: { ...process.env, FIGMA_WRITE: '' }, stderr: 'ignore' }));
 let pass = 0, fail = 0;
 const call = async (name, args, check, label) => {
   let r, d, err;
@@ -29,7 +29,7 @@ await call('figma_get_pages', {}, (d) => Array.isArray(d) && d.length > 0 || s(d
 {
   const tools = (await c.listTools()).tools.map((t) => t.name);
   if (!tools.includes('figma_build_tree')) {
-    console.error('Write tools are not loaded: this script starts mcp.mjs with FIGMA_WRITE=1, so check bridge/tools-write.mjs.');
+    console.error('Write tools are not loaded: check bridge/tools-write.mjs.');
     process.exit(2);
   }
 }

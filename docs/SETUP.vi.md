@@ -92,14 +92,16 @@ Gỡ: `./scripts/uninstall.sh` (tất cả agent) hoặc `./scripts/uninstall.sh
 
 ## Tool ghi
 
-Cần bật ở **cả hai nơi**: biến môi trường `FIGMA_WRITE=1` cho MCP server (để agent thấy tool ghi), và công tắc **Allow write** trong cửa sổ plugin. Ví dụ Claude Code:
+Tool ghi **có sẵn mặc định**, nhưng plugin từ chối mọi lệnh ghi cho tới khi người dùng tick **Allow write** trong cửa sổ plugin (tự tắt mỗi lần mở plugin). Công tắc này là lớp an toàn thật.
+
+Muốn ẩn tool ghi (agent chỉ đọc, ít định nghĩa tool hơn trong context), đặt `FIGMA_WRITE=0` cho MCP server. Ví dụ Claude Code:
 
 ```bash
 claude mcp remove --scope user figma-to-android-bridge
-claude mcp add --scope user -e FIGMA_WRITE=1 figma-to-android-bridge -- node ~/tools/figma-to-android/bridge/mcp.mjs
+claude mcp add --scope user -e FIGMA_WRITE=0 figma-to-android-bridge -- node ~/tools/figma-to-android/bridge/mcp.mjs
 ```
 
-Codex: `codex mcp add --env FIGMA_WRITE=1 figma-to-android-bridge -- node <clone>/bridge/mcp.mjs`. Cursor/Antigravity: thêm `"env": { "FIGMA_WRITE": "1" }` vào mục `figma-to-android-bridge` trong file cấu hình MCP.
+Codex: `codex mcp add --env FIGMA_WRITE=0 ...`. Cursor/Antigravity: thêm `"env": { "FIGMA_WRITE": "0" }` vào mục `figma-to-android-bridge` trong file cấu hình MCP. `figma_exec` chỉ xuất hiện khi đặt `FIGMA_EXEC=1`.
 
 | Nhóm | Tool |
 |---|---|
@@ -143,5 +145,5 @@ npm run lint
 
 - Server chỉ lắng nghe loopback `127.0.0.1:3055` (và `::1` nếu có).
 - `POST /call` yêu cầu header `x-bridge: 1`, WebSocket từ origin web (`http(s)://`) bị từ chối.
-- Bridge cho phép đọc toàn bộ nội dung file Figma đang mở trong plugin, và ghi khi bật `FIGMA_WRITE=1`. Không expose ra mạng.
+- Bridge cho phép đọc toàn bộ nội dung file Figma đang mở trong plugin, và ghi khi đang tick **Allow write** trong cửa sổ plugin. Không expose ra mạng.
 - Sau khi cập nhật cần import lại manifest và relaunch plugin.

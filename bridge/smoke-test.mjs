@@ -83,7 +83,7 @@ assert(diff.diffPercent > 0 && diff.worstBands[0].y0 === 16 && fs.existsSync(dif
 
 // --- MCP path ---
 const client = new Client({ name: 'smoke', version: '0' });
-await client.connect(new StdioClientTransport({ command: 'node', args: [path.join(dir, 'mcp.mjs')], env: { ...process.env, BRIDGE_URL: BASE } }));
+await client.connect(new StdioClientTransport({ command: 'node', args: [path.join(dir, 'mcp.mjs')], env: { ...process.env, BRIDGE_URL: BASE, FIGMA_WRITE: '0' } }));
 const tools = (await client.listTools()).tools.map((t) => t.name);
 assert(['figma_get_node', 'figma_resolve_variables', 'figma_list_image_fills', 'figma_export_image_fills', 'figma_get_component', 'figma_get_annotations', 'figma_get_reactions', 'figma_list_open_files', 'figma_compare_images', 'figma_compare_node'].every((t) => tools.includes(t)) && tools.length === 17, 'MCP lists 17 read-only tools: ' + tools.join(', '));
 const schemaOk = (await client.listTools()).tools.every((t) => t.inputSchema?.properties?.file);

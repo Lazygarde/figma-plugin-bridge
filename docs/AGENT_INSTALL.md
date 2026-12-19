@@ -50,7 +50,7 @@ Check:
 
 ## 4. Write tools (only if the user asks)
 
-Reading is enough to turn designs into code. Only if the user wants the agent to **write** to Figma, register the MCP server again with `FIGMA_WRITE=1` (see "Write tools" in `docs/SETUP.md`). Never add `FIGMA_EXEC=1` unless the user asks for it by name.
+The write tools are listed by default; Figma refuses writes until the user ticks **Allow write** in the plugin window. If the user wants a read-only agent, register the MCP server with `FIGMA_WRITE=0` (see "Write tools" in `docs/SETUP.md`). Never add `FIGMA_EXEC=1` unless the user asks for it by name.
 
 ## 5. Prepare the app repo (if the user works in an Android app repo)
 

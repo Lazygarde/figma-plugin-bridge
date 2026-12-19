@@ -66,7 +66,7 @@ The agent clones the repo, runs the installer for itself, prepares your app repo
 - `figma_export_image`, `figma_list_image_fills`, `figma_export_image_fills` - renders and original images
 - `figma_compare_images`, `figma_compare_node` - pixel diff
 
-### Write (with `FIGMA_WRITE=1` and **Allow write** in the plugin window)
+### Write (refused until you tick **Allow write** in the plugin window)
 
 - `figma_build_tree`, `figma_batch`, `figma_update`, `figma_delete`, `figma_clone`, `figma_reparent`, `figma_group`, `figma_ungroup` - build and edit nodes
 - `figma_create_page`, `figma_set_page`, `figma_select`, `figma_list_fonts`, `figma_load_fonts`, `figma_import_svg`, `figma_import_image` - pages, fonts, assets
@@ -75,7 +75,7 @@ The agent clones the repo, runs the installer for itself, prepares your app repo
 - `figma_set_annotations`, `figma_reference_overlay`, `figma_remove_overlay` - handoff and checks
 - `figma_exec` - any plugin code; also needs `FIGMA_EXEC=1` and **Allow exec**
 
-How to turn on writing: [docs/SETUP.md#write-tools](docs/SETUP.md#write-tools).
+The write tools are listed by default; set `FIGMA_WRITE=0` to hide them. Details: [docs/SETUP.md#write-tools](docs/SETUP.md#write-tools).
 
 ## Development
 

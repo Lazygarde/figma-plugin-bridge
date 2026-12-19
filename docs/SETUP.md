@@ -92,14 +92,16 @@ Uninstall: `./scripts/uninstall.sh` (all agents) or `./scripts/uninstall.sh --ag
 
 ## Write tools
 
-Writing must be enabled in **two places**: the `FIGMA_WRITE=1` environment variable for the MCP server (so the agent sees the write tools), and the **Allow write** switch in the plugin window. Example for Claude Code:
+The write tools are **listed by default**, but the plugin refuses every write until the user ticks **Allow write** in the plugin window (off each time the plugin opens). That switch is the real safety gate.
+
+To hide the write tools (read-only agent, fewer tool definitions in its context), set `FIGMA_WRITE=0` for the MCP server. Example for Claude Code:
 
 ```bash
 claude mcp remove --scope user figma-to-android-bridge
-claude mcp add --scope user -e FIGMA_WRITE=1 figma-to-android-bridge -- node ~/tools/figma-to-android/bridge/mcp.mjs
+claude mcp add --scope user -e FIGMA_WRITE=0 figma-to-android-bridge -- node ~/tools/figma-to-android/bridge/mcp.mjs
 ```
 
-Codex: `codex mcp add --env FIGMA_WRITE=1 figma-to-android-bridge -- node <clone>/bridge/mcp.mjs`. Cursor/Antigravity: add `"env": { "FIGMA_WRITE": "1" }` to the `figma-to-android-bridge` entry in the MCP config file.
+Codex: `codex mcp add --env FIGMA_WRITE=0 ...`. Cursor/Antigravity: add `"env": { "FIGMA_WRITE": "0" }` to the `figma-to-android-bridge` entry in the MCP config file. `figma_exec` is never listed unless you set `FIGMA_EXEC=1`.
 
 | Group | Tools |
 |---|---|
@@ -143,5 +145,5 @@ npm run lint
 
 - The server listens on loopback only: `127.0.0.1:3055` (and `::1` when available).
 - `POST /call` needs the `x-bridge: 1` header; WebSocket connections from web origins (`http(s)://`) are refused.
-- The bridge can read everything in the Figma file that has the plugin open, and write to it when `FIGMA_WRITE=1` is set. Do not expose it to the network.
+- The bridge can read everything in the Figma file that has the plugin open, and write to it while **Allow write** is ticked in the plugin window. Do not expose it to the network.
 - After an update, import the manifest again and relaunch the plugin.

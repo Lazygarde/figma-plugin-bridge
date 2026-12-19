@@ -2,8 +2,9 @@
 // It is a thin proxy: every tool call is forwarded to server.mjs (must be running).
 // Stdio MCP: never write to stdout here (use console.error if needed).
 //
-// Read-only by default. FIGMA_WRITE=1 also loads tools-write.mjs and tools-ds.mjs;
-// FIGMA_EXEC=1 (with FIGMA_WRITE=1) lets the write tools run commands.
+// Write tools (tools-write.mjs, tools-ds.mjs) are listed by default; the plugin still refuses writes
+// until the user ticks "Allow write". FIGMA_WRITE=0 hides them (read-only, fewer tool definitions).
+// figma_exec is listed only with FIGMA_EXEC=1.
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -234,19 +235,19 @@ server.registerTool('figma_compare_node', {
   }
 });
 
-// Write / design-system tools: only with FIGMA_WRITE=1. Missing files are skipped with a stderr note.
-if (process.env.FIGMA_WRITE === '1') {
+// Write / design-system tools: on unless FIGMA_WRITE=0. Missing files are skipped with a stderr note.
+if (process.env.FIGMA_WRITE !== '0') {
   if (fs.existsSync(path.join(HERE, 'tools-write.mjs'))) {
     const { registerWriteTools } = await import('./tools-write.mjs');
     registerWriteTools(server, call, z, { exec: process.env.FIGMA_EXEC === '1' });
   } else {
-    console.error('FIGMA_WRITE=1 but bridge/tools-write.mjs is missing; write tools not loaded');
+    console.error('bridge/tools-write.mjs is missing; write tools not loaded');
   }
   if (fs.existsSync(path.join(HERE, 'tools-ds.mjs'))) {
     const { registerDsTools } = await import('./tools-ds.mjs');
     registerDsTools(server, call, z);
   } else {
-    console.error('FIGMA_WRITE=1 but bridge/tools-ds.mjs is missing; design-system tools not loaded');
+    console.error('bridge/tools-ds.mjs is missing; design-system tools not loaded');
   }
 }
 
