@@ -2,7 +2,7 @@
 
 Use only when the user asks you to create or change something in Figma. Reading needs nothing extra; writing needs two switches:
 
-- The MCP server runs with `FIGMA_WRITE=1` (otherwise the write tools are not listed). If the tools are missing, tell the user (see the README section "Tool ghi").
+- The MCP server runs with `FIGMA_WRITE=1` (otherwise the write tools are not listed). If the tools are missing, tell the user (see "Write tools" in docs/SETUP.md of the figma-to-android repo).
 - **Allow write** is ticked in the plugin window. Otherwise every write returns an error that says so: ask the user to tick it.
 
 `figma_exec` (any plugin code) also needs `FIGMA_EXEC=1` and **Allow exec**. Do not use it unless the user asks; prefer the dedicated tools.
