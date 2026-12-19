@@ -654,7 +654,7 @@ const commands: Record<string, (args: Args | undefined) => Promise<CommandResult
 };
 
 // Commands defined above are read-only. write.ts and ds.ts add write commands later (same code.js).
-const READ_COMMANDS = new Set(Object.keys(commands));
+const READ_COMMANDS = new Set([...Object.keys(commands), 'list_fonts', 'load_fonts']); // fonts: no file change
 
 // Safety switches set from the plugin UI. Off on every launch.
 const uiSettings = { allowWrite: false, allowExec: false };

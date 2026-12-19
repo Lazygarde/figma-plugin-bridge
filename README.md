@@ -1,6 +1,6 @@
 # Figma to Android (Figma plugin + bridge + agent plugin)
 
-Cho phép AI agent đọc design **trực tiếp từ Figma Desktop** (không qua Figma REST API/MCP, nên không dính rate limit) và chuyển thành UI Jetpack Compose theo quy trình chuẩn của team.
+Cho phép AI agent đọc design **trực tiếp từ Figma Desktop** (không qua Figma REST API/MCP, nên không dính rate limit) và chuyển thành UI Jetpack Compose theo quy trình chuẩn của team. Khi bật, agent còn ghi được ngược vào Figma (dựng frame, token, component, annotation).
 
 ```
 Agent ──MCP──> bridge/mcp.mjs ──HTTP──> bridge/server.mjs ──WebSocket──> Figma plugin UI ──> figma.* (code.ts)
@@ -10,7 +10,7 @@ Agent ──MCP──> bridge/mcp.mjs ──HTTP──> bridge/server.mjs ──
 
 | Thư mục | Vai trò | Ai cần |
 |---|---|---|
-| `manifest.json`, `code.ts`, `ui.html` | Figma plugin "Design Live Bridge" (chạy trong Figma Desktop) | Mỗi dev, 1 lần |
+| `manifest.json`, `code.ts` (đọc), `write.ts` + `ds.ts` (ghi), `ui.html` | Figma plugin "Design Live Bridge" (chạy trong Figma Desktop) | Mỗi dev, 1 lần |
 | `bridge/` | Server local + MCP server (17 tool đọc, +31 tool ghi khi bật `FIGMA_WRITE=1`) | Tự chạy, không cần làm gì |
 | `agent-plugin/` | Plugin cho agent: skill `figma-to-compose`, rule, cấu hình MCP | Cài bằng `install.sh` |
 | `templates/`, `scripts/` | Template cho repo app, script cài đặt | |
@@ -63,7 +63,7 @@ Với Antigravity, mở Customizations và kiểm tra plugin `figma-to-android` 
 
 1. Mở Figma **Desktop** và một file design (file bạn có quyền chạy plugin; nếu chỉ xem được thì duplicate về Drafts).
 2. Menu **Plugins → Development → Import plugin from manifest...** → chọn `manifest.json` trong thư mục clone.
-3. Chạy **Design Live Bridge** và **giữ cửa sổ plugin mở** (chấm xanh = đã kết nối).
+3. Chạy **Design Live Bridge** và **giữ cửa sổ plugin mở** (chấm xanh = đã kết nối). Chỉ tick **Allow write** khi muốn agent ghi vào file (xem [Tool ghi](#tool-ghi-tắt-mặc-định)).
 
 Bridge server **tự khởi động** khi agent gọi tool `figma_*` lần đầu.
 
@@ -132,12 +132,14 @@ Gỡ: `./scripts/uninstall.sh` (tất cả agent) hoặc `./scripts/uninstall.sh
 
 ### Tool ghi (tắt mặc định)
 
-Bật bằng biến môi trường cho MCP server, ví dụ Claude Code:
+Cần bật ở **cả hai nơi**: biến môi trường `FIGMA_WRITE=1` cho MCP server (để agent thấy tool ghi), và công tắc **Allow write** trong cửa sổ plugin. Ví dụ Claude Code:
 
 ```bash
-claude mcp remove --scope user figma-live-bridge
-claude mcp add --scope user -e FIGMA_WRITE=1 figma-live-bridge -- node /path/to/clone/bridge/mcp.mjs
+claude mcp remove --scope user figma-to-android-bridge
+claude mcp add --scope user -e FIGMA_WRITE=1 figma-to-android-bridge -- node ~/tools/figma-to-android/bridge/mcp.mjs
 ```
+
+Codex: `codex mcp add --env FIGMA_WRITE=1 figma-to-android-bridge -- node <clone>/bridge/mcp.mjs`. Cursor/Antigravity: thêm `"env": { "FIGMA_WRITE": "1" }` vào mục `figma-to-android-bridge` trong file cấu hình MCP.
 
 | Nhóm | Tool |
 |---|---|
@@ -165,6 +167,8 @@ node test-simplify.mjs           # kiểm tra format simplified trên fixture
 
 CLI để test từng lệnh: `node bridge/cli.mjs ping`, `node bridge/cli.mjs get_node '{"id":"12:34"}'`.
 
+Test phần ghi trên Figma thật (cần plugin mở và tick **Allow write**): `node bridge/live-write-test.mjs`. Script tạo page `Bridge test <giờ>`, collection `Bridge Test Tokens` và các style `Bridge Test/…` trong file đang mở, rồi in PASS/FAIL cho từng tool. Nên chạy trên file nháp và xoá các thứ đó sau khi test.
+
 ## Phát triển
 
 ```bash
@@ -185,6 +189,7 @@ npm run lint
 ## Giới hạn
 
 - Phải mở Figma Desktop và chạy plugin; không chạy headless.
-- Plugin chạy ở chế độ development (`devAllowedDomains` cho localhost), nên không publish lên Figma Community được. Mỗi dev import manifest như trên.
+- Plugin chạy ở chế độ development (`devAllowedDomains` cho localhost; Figma không nhận địa chỉ IP ở đây), nên hiện chưa publish lên Figma Community. Mỗi dev import manifest như trên.
 - Script cài đặt là bash (macOS/Linux). Trên Windows dùng WSL hoặc làm tay các bước trong `install.sh`.
-- Một số tính năng (đọc biến từ thư viện ngoài, `JSON_REST_V1`) phụ thuộc quyền và plan Figma của từng người.
+- Một số tính năng (đọc biến từ thư viện ngoài, `JSON_REST_V1`) phụ thuộc quyền và plan Figma của từng người. Gói Starter chỉ cho **1 mode** mỗi variable collection: `figma_upsert_variable_collection` báo mode thừa trong `modeErrors`.
+- Chạy plugin cần quyền **edit** file (view seat không chạy được plugin).

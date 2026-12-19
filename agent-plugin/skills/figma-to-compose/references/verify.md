@@ -8,7 +8,7 @@ Goal: compare what you built with the Figma export, fix differences, and stop af
 2. Render the composable at the design size without a device:
    - Use the project's existing screenshot tooling if it has any (Paparazzi, Roborazzi, Compose Preview Screenshot Testing).
    - Otherwise use the Android CLI skills available in the environment to render `@Preview` functions (see `android-cli` / `compose-preview` skills).
-3. Compare. Look at both images. If the project has an image diff script, use it first and only read the diff image when the score is below the threshold.
+3. Compare. Run `figma_compare_node` (node id + the Compose PNG at the same size) for a score, a diff image and the worst rows; or the project's own diff script if it has one. Look at both images, and read the diff image when the score is not good enough.
 4. Fix the largest visible differences first: layout and sizes, then color and typography, then shadow, gradient and images.
 5. Repeat at most **3 rounds**. Report what remains different.
 

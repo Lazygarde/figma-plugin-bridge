@@ -9,6 +9,8 @@ description: Implement or update Android Jetpack Compose UI from a Figma design.
 
 1. Call `figma_ping`. It must return the open file name.
    - If it fails: ask the user to open the file in **Figma Desktop**, run **Plugins > Development > Design Live Bridge** and keep its window open (green dot = connected). The bridge process itself starts automatically.
+   - Several Figma files open: `figma_list_open_files`, then pass `file` (part of the file name) to every `figma_*` call.
+   - An error saying the plugin is **paused** or that **Allow write** / **Allow exec** is off: the user controls this in the plugin window. Ask them; do not retry in a loop.
 2. The project should have `design/figma-tokens.json` and `design/figma-components.json` (created by `init-repo.sh`). If they are missing, tell the user and continue without token mapping.
 
 ## Workflow
@@ -24,6 +26,8 @@ description: Implement or update Android Jetpack Compose UI from a Figma design.
 7. **Write the code.** Follow the repo's architecture and naming (see its `AGENTS.md`).
 8. **Verify.** Follow [verify](references/verify.md). Do not stop at "it compiles".
 9. **Update `design/screens.json`** (node id, file, status) if the project keeps it.
+
+Writing to Figma (building frames, tokens, components, annotations) is a separate task: only when the user asks, and read [writing-figma](references/writing-figma.md) first.
 
 ## Reading Figma JSON: the traps
 
