@@ -36,6 +36,17 @@ git clone <url-repo-nay> ~/tools/figma-to-android
 
 Cài cho repo app (map token, component), cập nhật và các agent khác: xem [docs/SETUP.vi.md](docs/SETUP.vi.md).
 
+### Hoặc để AI agent tự cài
+
+Dán đoạn này vào Claude Code, Codex, Cursor hoặc Antigravity:
+
+```
+Install figma-to-android for me by following
+https://github.com/Lazygarde/figma-plugin-bridge/blob/main/docs/AGENT_INSTALL.md
+```
+
+Agent sẽ clone repo, chạy script cài cho chính nó, chuẩn bị repo app nếu bạn muốn, và báo các bước phía Figma mà nó không tự làm được (import manifest, chạy plugin).
+
 ## Ví dụ
 
 - **Figma → Compose**: agent đọc layout, token (kèm `codeSyntax`), variant và ảnh fill, viết màn hình, rồi so pixel với ảnh export từ Figma.

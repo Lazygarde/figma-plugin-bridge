@@ -36,6 +36,17 @@ git clone <this-repo-url> ~/tools/figma-to-android
 
 Per-repo setup (token and component maps), updates and other agents: see [docs/SETUP.md](docs/SETUP.md).
 
+### Or let your AI agent install it
+
+Paste this into Claude Code, Codex, Cursor or Antigravity:
+
+```
+Install figma-to-android for me by following
+https://github.com/Lazygarde/figma-plugin-bridge/blob/main/docs/AGENT_INSTALL.md
+```
+
+The agent clones the repo, runs the installer for itself, prepares your app repo if you want, and tells you the Figma steps it cannot do (import the manifest, run the plugin).
+
 ## Examples
 
 - **Figma → Compose**: the agent reads the layout, tokens (with `codeSyntax`), variants and image fills, writes the screen, then checks it with a pixel diff against the Figma export.
