@@ -27,6 +27,11 @@ module.exports = tseslint.config(
     },
   },
   {
+    // Figma rules like ban-deprecated-id-params need type info.
+    files: ['**/*.ts'],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: __dirname } },
+  },
+  {
     ignores: ['code.js', 'dist', 'eslint.config.js', 'bridge', 'out'],
   },
 )

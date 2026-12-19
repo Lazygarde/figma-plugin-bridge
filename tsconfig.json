@@ -3,9 +3,11 @@
     "target": "es2020",
     "lib": ["es2020"],
     "strict": true,
+    "outFile": "code.js",
     "typeRoots": [
       "./node_modules/@types",
       "./node_modules/@figma"
     ]
-  }
+  },
+  "files": ["code.ts", "write.ts", "ds.ts"]
 }

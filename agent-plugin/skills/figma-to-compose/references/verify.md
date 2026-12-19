@@ -33,3 +33,8 @@ There is no Figma reference for these. Check by rules instead: no clipped text, 
 
 - Differences from font rendering, anti-aliasing and image scaling are normal; do not chase single pixels.
 - Shadows, blends and stacked gradients are where differences usually remain. Check them in the zoomed-in export.
+
+## Pixel diff
+
+- `figma_compare_node` with the node id and a screenshot of the Compose screen (same size, PNG) gives `diffPercent`, a diff image and `worstBands` (rows with most difference). Fix the worst band first, then compare again.
+- `figma_compare_images` compares any two PNG files.

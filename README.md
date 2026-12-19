@@ -11,7 +11,7 @@ Agent ──MCP──> bridge/mcp.mjs ──HTTP──> bridge/server.mjs ──
 | Thư mục | Vai trò | Ai cần |
 |---|---|---|
 | `manifest.json`, `code.ts`, `ui.html` | Figma plugin "Design Live Bridge" (chạy trong Figma Desktop) | Mỗi dev, 1 lần |
-| `bridge/` | Server local + MCP server (14 tool `figma_*`) | Tự chạy, không cần làm gì |
+| `bridge/` | Server local + MCP server (17 tool đọc, +31 tool ghi khi bật `FIGMA_WRITE=1`) | Tự chạy, không cần làm gì |
 | `agent-plugin/` | Plugin cho agent: skill `figma-to-compose`, rule, cấu hình MCP | Cài bằng `install.sh` |
 | `templates/`, `scripts/` | Template cho repo app, script cài đặt | |
 
@@ -127,6 +127,30 @@ Gỡ: `./scripts/uninstall.sh` (tất cả agent) hoặc `./scripts/uninstall.sh
 | `figma_get_component` | Component set: variant, property (map sang tham số state của Compose); instance: main component, property, overrides |
 | `figma_get_annotations` | Ghi chú dev handoff (annotation) trong cây node |
 | `figma_get_reactions` | Tương tác prototype: trigger, điều hướng tới đâu, transition |
+| `figma_list_open_files` | Các file Figma đang mở plugin. Mọi tool nhận thêm `file` (một phần tên file) khi mở nhiều file |
+| `figma_compare_images`, `figma_compare_node` | So 2 ảnh PNG, hoặc so node với ảnh tham chiếu: % pixel khác, ảnh diff, các dải lệch nhiều nhất |
+
+### Tool ghi (tắt mặc định)
+
+Bật bằng biến môi trường cho MCP server, ví dụ Claude Code:
+
+```bash
+claude mcp remove --scope user figma-live-bridge
+claude mcp add --scope user -e FIGMA_WRITE=1 figma-live-bridge -- node /path/to/clone/bridge/mcp.mjs
+```
+
+| Nhóm | Tool |
+|---|---|
+| Dựng node | `figma_build_tree` (dựng cả cây từ 1 spec, `ref` → id), `figma_batch` (nhiều lệnh, dùng `@ref`), `figma_update`, `figma_delete`, `figma_clone`, `figma_reparent`, `figma_group`, `figma_ungroup` |
+| Page, font, asset | `figma_create_page`, `figma_set_page`, `figma_select`, `figma_list_fonts`, `figma_load_fonts`, `figma_import_svg`, `figma_import_image` |
+| Token, style | `figma_upsert_paint_style`, `figma_upsert_text_style`, `figma_upsert_effect_style`, `figma_upsert_variable_collection`, `figma_upsert_variables` (kèm `codeSyntax`), `figma_bind_tokens` |
+| Component | `figma_create_component`, `figma_combine_variants`, `figma_add_component_property`, `figma_create_instance`, `figma_set_instance_props`, `figma_copy_instance_overrides` |
+| Handoff, kiểm tra | `figma_set_annotations`, `figma_reference_overlay` (đặt ảnh gốc lên frame), `figma_remove_overlay` |
+| Chạy code tuỳ ý | `figma_exec`: chỉ có khi thêm `FIGMA_EXEC=1`. Rủi ro cao, chỉ bật khi cần |
+
+Ngoài biến môi trường, cửa sổ plugin còn có công tắc **Allow write** và **Allow exec** (tắt mỗi lần mở plugin): khi tắt, plugin từ chối lệnh ghi. Nút **Pause** tạm từ chối mọi lệnh của agent; click id trong log để chọn node.
+
+Mỗi lệnh ghi là một bước undo (Cmd+Z trong Figma); lệnh xoá/sửa chỉ nhận id cụ thể, không tự lấy selection. Nên cho agent ghi vào page riêng.
 
 File xuất ra nằm trong `out/` của thư mục clone (ảnh node) và `out/fills/` (ảnh gốc của image fill). Có thể đổi bằng biến môi trường `OUT_DIR`.
 
@@ -144,18 +168,19 @@ CLI để test từng lệnh: `node bridge/cli.mjs ping`, `node bridge/cli.mjs g
 ## Phát triển
 
 ```bash
-npm install && npm run build   # build code.ts -> code.js (file sinh ra, đã ignore)
+npm install && npm run build   # build code.ts + write.ts + ds.ts -> một code.js (file sinh ra, đã ignore)
 npm run watch
 npm run lint
 ```
 
-`code.js` được sinh ra từ `code.ts` nên không commit. `install.sh` luôn build lại. Sửa `code.ts` xong cần relaunch plugin trong Figma.
+`code.js` được sinh ra từ `code.ts` (đọc), `write.ts` (dựng node), `ds.ts` (token, component) nên không commit. `install.sh` luôn build lại. Sửa `code.ts` xong cần relaunch plugin trong Figma.
 
 ## Bảo mật
 
-- Server chỉ lắng nghe `127.0.0.1:3055`.
+- Server chỉ lắng nghe loopback `127.0.0.1:3055` (và `::1` nếu có).
 - `POST /call` yêu cầu header `x-bridge: 1`, WebSocket từ origin web (`http(s)://`) bị từ chối.
-- Bridge cho phép đọc toàn bộ nội dung file Figma đang mở trong plugin. Không expose ra mạng.
+- Bridge cho phép đọc toàn bộ nội dung file Figma đang mở trong plugin, và ghi khi bật `FIGMA_WRITE=1`. Không expose ra mạng.
+- Sau khi cập nhật cần import lại manifest và relaunch plugin.
 
 ## Giới hạn
 

@@ -1,16 +1,26 @@
 // MCP stdio server. Exposes the Figma plugin commands as tools for an AI agent.
 // It is a thin proxy: every tool call is forwarded to server.mjs (must be running).
+// Stdio MCP: never write to stdout here (use console.error if needed).
+//
+// Read-only by default. FIGMA_WRITE=1 also loads tools-write.mjs and tools-ds.mjs;
+// FIGMA_EXEC=1 (with FIGMA_WRITE=1) lets the write tools run commands.
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { spawn } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BRIDGE = process.env.BRIDGE_URL || 'http://127.0.0.1:3055';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const OUT_DIR = process.env.OUT_DIR || path.join(HERE, '..', 'out');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The `file` argument of the tool being run, so every call() forwards it even from handlers that ignore args.
+const currentFile = new AsyncLocalStorage();
 
 async function bridgeUp() {
   try {
@@ -38,26 +48,57 @@ async function ensureBridge() {
   return false;
 }
 
-async function call(cmd, args = {}) {
-  if (!(await ensureBridge())) {
-    return { isError: true, content: [{ type: 'text', text: `Bridge not reachable at ${BRIDGE} and could not be started. Start it with: node bridge/server.mjs` }] };
-  }
+const notReachable = () => ({ ok: false, error: `Bridge not reachable at ${BRIDGE} and could not be started. Start it with: node bridge/server.mjs` });
+
+/** Call the bridge and return its raw { ok, result | error } (no MCP wrapping). */
+async function bridgeCall(cmd, args = {}) {
+  if (!(await ensureBridge())) return notReachable();
+  const store = currentFile.getStore();
+  const body = { cmd, args: store?.file !== undefined && args.file === undefined ? { ...args, file: store.file } : args };
   let r;
   try {
     r = await fetch(`${BRIDGE}/call`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-bridge': '1' },
-      body: JSON.stringify({ cmd, args }),
+      body: JSON.stringify(body),
     });
   } catch {
-    return { isError: true, content: [{ type: 'text', text: `Bridge not reachable at ${BRIDGE}.` }] };
+    return { ok: false, error: `Bridge not reachable at ${BRIDGE}.` };
   }
-  const j = await r.json();
-  if (!j.ok) return { isError: true, content: [{ type: 'text', text: j.error }] };
-  return { content: [{ type: 'text', text: JSON.stringify(j.result) }] };
+  return r.json();
+}
+
+async function bridgeGet(urlPath) {
+  if (!(await ensureBridge())) throw new Error(notReachable().error);
+  const r = await fetch(`${BRIDGE}${urlPath}`);
+  return r.json();
+}
+
+const text = (obj) => ({ content: [{ type: 'text', text: typeof obj === 'string' ? obj : JSON.stringify(obj) }] });
+const fail = (msg) => ({ isError: true, content: [{ type: 'text', text: msg }] });
+
+async function call(cmd, args = {}) {
+  const j = await bridgeCall(cmd, args);
+  if (!j.ok) return fail(j.error);
+  return text(j.result);
 }
 
 const server = new McpServer({ name: 'figma-live-bridge', version: '0.1.0' });
+
+// Every tool (also those registered by tools-write.mjs / tools-ds.mjs) gets an optional `file` argument.
+const registerTool = server.registerTool.bind(server);
+server.registerTool = (name, config, cb) =>
+  registerTool(
+    name,
+    {
+      ...config,
+      inputSchema: {
+        ...(config.inputSchema ?? {}),
+        file: z.string().optional().describe('Figma file name (substring) when several files have the plugin open'),
+      },
+    },
+    (a, extra) => currentFile.run({ file: a?.file }, () => cb(a, extra)),
+  );
 
 const idArg = z.string().optional().describe('Node id like "12:34". Omit to use the first selected node in Figma.');
 
@@ -65,6 +106,17 @@ server.registerTool('figma_ping', {
   description: 'Check the Figma plugin connection. Returns file name, current page and selection count.',
   inputSchema: {},
 }, () => call('ping'));
+
+server.registerTool('figma_list_open_files', {
+  description: 'List the Figma files that have the plugin open (fileName, page, connectedAt). Use the fileName as `file` in other tools when several are open.',
+  inputSchema: {},
+}, async () => {
+  try {
+    return text(await bridgeGet('/files'));
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+});
 
 server.registerTool('figma_get_selection', {
   description: 'List the nodes currently selected in Figma (id, name, type, size).',
@@ -144,5 +196,58 @@ server.registerTool('figma_get_reactions', {
   inputSchema: { id: idArg },
 }, (a) => call('get_reactions', a));
 
-await server.connect(new StdioServerTransport());
+server.registerTool('figma_compare_images', {
+  description: 'Pixel-compare two PNG files on disk (e.g. a Figma export vs. a screenshot of the app). Overlapping top-left area is compared when sizes differ. Returns diffPercent, worstBands (top 5 horizontal 16px bands by diff) and the path of a diff PNG.',
+  inputSchema: {
+    a: z.string().describe('Path to the first PNG'),
+    b: z.string().describe('Path to the second PNG'),
+  },
+}, async (a) => {
+  try {
+    const { compareImages } = await import('./compare.mjs');
+    const out = path.join(OUT_DIR, 'compare', `diff-${Date.now()}.png`);
+    return text(compareImages(path.resolve(a.a), path.resolve(a.b), out));
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+});
 
+server.registerTool('figma_compare_node', {
+  description: 'Export a Figma node (PNG via the bridge) and pixel-compare it with a reference PNG on disk. Returns the same report as figma_compare_images plus the exported file path.',
+  inputSchema: {
+    id: idArg,
+    reference: z.string().describe('Path to the reference PNG'),
+    scale: z.number().min(0.5).max(4).optional().describe('Export scale, default 1'),
+  },
+}, async (a) => {
+  try {
+    const scale = a.scale ?? 1;
+    const exp = await bridgeCall('export_image', { id: a.id, scale, format: 'PNG' });
+    if (!exp.ok) return fail(exp.error);
+    const { compareImages } = await import('./compare.mjs');
+    const safeId = String(exp.result.id ?? 'node').replace(/[^\w.-]+/g, '_');
+    const out = path.join(OUT_DIR, 'compare', `diff-${safeId}@${scale}x-${Date.now()}.png`);
+    const report = compareImages(exp.result.file, path.resolve(a.reference), out);
+    return text({ exported: exp.result.file, ...report });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+});
+
+// Write / design-system tools: only with FIGMA_WRITE=1. Missing files are skipped with a stderr note.
+if (process.env.FIGMA_WRITE === '1') {
+  if (fs.existsSync(path.join(HERE, 'tools-write.mjs'))) {
+    const { registerWriteTools } = await import('./tools-write.mjs');
+    registerWriteTools(server, call, z, { exec: process.env.FIGMA_EXEC === '1' });
+  } else {
+    console.error('FIGMA_WRITE=1 but bridge/tools-write.mjs is missing; write tools not loaded');
+  }
+  if (fs.existsSync(path.join(HERE, 'tools-ds.mjs'))) {
+    const { registerDsTools } = await import('./tools-ds.mjs');
+    registerDsTools(server, call, z);
+  } else {
+    console.error('FIGMA_WRITE=1 but bridge/tools-ds.mjs is missing; design-system tools not loaded');
+  }
+}
+
+await server.connect(new StdioServerTransport());

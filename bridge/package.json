@@ -11,8 +11,9 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "pixelmatch": "^8.0.0",
+    "pngjs": "^7.0.0",
     "ws": "^8.18.0",
     "zod": "^3.23.0"
   }
 }
-

@@ -3,37 +3,204 @@
 <head>
 <meta charset="utf-8">
 <style>
-  body { font: 12px/1.4 -apple-system, system-ui, sans-serif; margin: 12px; color: #222; }
-  h3 { margin: 0 0 8px; font-size: 13px; }
-  .row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #c33; }
-  .dot.on { background: #2a2; }
-  #log { height: 110px; overflow: auto; background: #f4f4f4; border-radius: 4px; padding: 6px; font: 11px monospace; white-space: pre-wrap; }
-  button { font: inherit; padding: 4px 10px; }
+  :root {
+    --bg: var(--figma-color-bg, #fff);
+    --bg2: var(--figma-color-bg-secondary, #f5f5f5);
+    --text: var(--figma-color-text, #222);
+    --muted: var(--figma-color-text-secondary, #777);
+    --border: var(--figma-color-border, #e5e5e5);
+    --ok: var(--figma-color-text-success, #14ae5c);
+    --danger: var(--figma-color-text-danger, #e03e1a);
+    --danger-bg: var(--figma-color-bg-danger, #e03e1a);
+    --warn: var(--figma-color-text-warning, #b86200);
+    --brand: var(--figma-color-text-brand, #0d99ff);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { font: 12px/1.4 -apple-system, system-ui, sans-serif; margin: 0; padding: 10px 12px; color: var(--text); background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .spread { justify-content: space-between; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: none; }
+  .dot.on { background: var(--ok); }
+  .dot.paused { background: var(--warn); }
+  .muted { color: var(--muted); }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .badge { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--border); white-space: nowrap; }
+  .badge.write { color: var(--warn); border-color: var(--warn); }
+  .badge.exec { color: #fff; background: var(--danger-bg); border-color: var(--danger-bg); }
+  .switches { display: flex; gap: 12px; padding: 6px 8px; background: var(--bg2); border-radius: 6px; }
+  .switches label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .switches label.disabled { opacity: .45; cursor: default; }
+  .banner { display: none; padding: 5px 8px; border-radius: 6px; color: #fff; background: var(--danger-bg); font-size: 11px; }
+  .banner.show { display: block; }
+  #log { flex: 1; min-height: 80px; overflow: auto; background: var(--bg2); border-radius: 6px; padding: 4px 6px; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .entry { display: flex; gap: 6px; padding: 1px 0; border-bottom: 1px solid var(--border); }
+  .entry:last-child { border-bottom: none; }
+  .entry .t { color: var(--muted); flex: none; }
+  .entry .cmd { font-weight: 600; flex: none; }
+  .entry.write .cmd { color: var(--warn); }
+  .entry.exec .cmd { color: var(--danger); }
+  .entry .st { flex: none; margin-left: auto; padding-left: 6px; }
+  .entry .st.ok { color: var(--ok); }
+  .entry .st.err { color: var(--danger); }
+  .entry .st.wait { color: var(--muted); }
+  .entry .err-msg { color: var(--danger); }
+  .entry.sys { color: var(--muted); }
+  a.id { color: var(--brand); text-decoration: none; cursor: pointer; }
+  a.id:hover { text-decoration: underline; }
+  button { font: inherit; padding: 3px 10px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg); color: var(--text); cursor: pointer; }
+  button:hover { background: var(--bg2); }
 </style>
 </head>
 <body>
-  <h3>Design Live Bridge</h3>
-  <div class="row"><span id="dot" class="dot"></span><span id="status">connecting...</span></div>
-  <div id="sel" class="row">Selection: none</div>
+  <div class="row spread">
+    <div class="row ellipsis"><span id="dot" class="dot"></span><span id="status" class="ellipsis">connecting...</span></div>
+    <span id="mode" class="badge">READ-ONLY</span>
+  </div>
+  <div id="file" class="muted ellipsis">File: -</div>
+  <div id="sel" class="ellipsis">Selection: none</div>
+
+  <div class="switches">
+    <label title="Let the agent create, change and delete nodes in this file"><input type="checkbox" id="allowWrite"> Allow write</label>
+    <label id="execLabel" class="disabled" title="Let the agent run any plugin code (figma_exec)"><input type="checkbox" id="allowExec" disabled> Allow exec</label>
+  </div>
+  <div id="execBanner" class="banner">Exec is on: the agent can run any code in this file. Turn it off when done.</div>
+
   <div id="log"></div>
-  <div class="row" style="margin-top:8px"><button id="close">Close plugin</button></div>
+
+  <div class="row spread">
+    <div class="row">
+      <button id="pause">Pause</button>
+      <button id="clear">Clear log</button>
+    </div>
+    <button id="close">Close</button>
+  </div>
 
 <script>
   const WS_URL = 'ws://localhost:3055/plugin';
+  const RETRY_MIN_MS = 1000;
+  const RETRY_MAX_MS = 10000;
+  const MAX_ENTRIES = 300;
+
   let ws = null;
   let retryTimer = null;
+  let attempt = 0;
+  let connected = false;
+  let paused = false;
+  let readCommands = null; // Set, from the main thread
+  const pending = new Map(); // reqId -> { el, start }
 
   const $ = (id) => document.getElementById(id);
-  function log(line) {
-    const el = $('log');
-    el.textContent += line + '\n';
-    el.scrollTop = el.scrollHeight;
+  const toMain = (msg) => parent.postMessage({ pluginMessage: msg }, '*');
+  const isWrite = (cmd) => readCommands ? !readCommands.has(cmd) : false;
+
+  // ---------- status / mode ----------
+
+  function renderStatus(text) {
+    $('dot').className = 'dot' + (connected ? (paused ? ' paused' : ' on') : '');
+    $('status').textContent = text || (connected ? (paused ? 'connected, paused' : 'connected to bridge') : 'disconnected');
   }
-  function setStatus(on, text) {
-    $('dot').className = 'dot' + (on ? ' on' : '');
-    $('status').textContent = text;
+
+  function renderMode() {
+    const w = $('allowWrite').checked;
+    const x = $('allowExec').checked;
+    const mode = $('mode');
+    mode.className = 'badge' + (x ? ' exec' : w ? ' write' : '');
+    mode.textContent = x ? 'WRITE + EXEC' : w ? 'WRITE' : 'READ-ONLY';
+    $('allowExec').disabled = !w;
+    $('execLabel').className = w ? '' : 'disabled';
+    $('execBanner').className = 'banner' + (x ? ' show' : '');
   }
+
+  function sendSettings() {
+    if (!$('allowWrite').checked) $('allowExec').checked = false;
+    renderMode();
+    toMain({ type: 'settings', allowWrite: $('allowWrite').checked, allowExec: $('allowExec').checked });
+  }
+
+  // ---------- log ----------
+
+  function time() {
+    return new Date().toTimeString().slice(0, 8);
+  }
+
+  function addEntry(cls) {
+    const log = $('log');
+    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+    const el = document.createElement('div');
+    el.className = 'entry ' + (cls || '');
+    log.appendChild(el);
+    while (log.children.length > MAX_ENTRIES) log.removeChild(log.firstChild);
+    if (stick) log.scrollTop = log.scrollHeight;
+    return el;
+  }
+
+  function span(cls, text) {
+    const s = document.createElement('span');
+    s.className = cls;
+    if (text !== undefined) s.textContent = text;
+    return s;
+  }
+
+  function sysLog(text) {
+    const el = addEntry('sys');
+    el.append(span('t', time()), span('', text));
+  }
+
+  // Node ids look like "12:34" or "I12:34;5:6".
+  const ID_RE = /^I?\d+:\d+(;\d+:\d+)*$/;
+
+  function collectIds(obj, out, depth) {
+    if (!obj || depth > 3 || out.size >= 6) return;
+    if (typeof obj === 'string') { if (ID_RE.test(obj)) out.add(obj); return; }
+    if (Array.isArray(obj)) { for (const x of obj) collectIds(x, out, depth + 1); return; }
+    if (typeof obj === 'object') {
+      for (const k of ['id', 'ids', 'parentId', 'frameId', 'rootIds', 'refs', 'sourceId', 'targetIds']) {
+        if (k in obj) collectIds(k === 'refs' ? Object.values(obj[k] || {}) : obj[k], out, depth + 1);
+      }
+    }
+  }
+
+  function idLinks(ids) {
+    const s = span('');
+    for (const id of ids) {
+      const a = document.createElement('a');
+      a.className = 'id';
+      a.textContent = id;
+      a.title = 'Select in Figma';
+      a.onclick = () => toMain({ type: 'focus', id });
+      s.append(' ', a);
+    }
+    return s;
+  }
+
+  function logCommand(m) {
+    const kind = m.cmd === 'exec' ? 'exec' : isWrite(m.cmd) ? 'write' : '';
+    const el = addEntry(kind);
+    const ids = new Set();
+    collectIds(m.args || {}, ids, 0);
+    const st = span('st wait', '...');
+    el.append(span('t', time()), span('cmd', m.cmd), idLinks(ids), st);
+    if (m.args && m.args.file) el.title = 'file: ' + m.args.file;
+    return { el, st, start: performance.now() };
+  }
+
+  function logResult(entry, m) {
+    const ms = Math.round(performance.now() - entry.start);
+    entry.st.className = 'st ' + (m.ok ? 'ok' : 'err');
+    entry.st.textContent = (m.ok ? 'ok ' : 'error ') + ms + 'ms';
+    if (m.ok) {
+      const ids = new Set();
+      collectIds(m.data, ids, 0);
+      if (ids.size) entry.el.insertBefore(idLinks(ids), entry.st);
+    } else if (m.error) {
+      const e = span('err-msg ellipsis', m.error);
+      e.title = m.error;
+      entry.el.insertBefore(e, entry.st);
+    }
+  }
+
+  // ---------- bridge connection ----------
 
   // Uint8Array -> base64 without blowing the call stack on large images.
   function toBase64(bytes) {
@@ -45,39 +212,80 @@
     return btoa(bin);
   }
 
+  function reply(payload) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(payload));
+  }
+
   function connect() {
     clearTimeout(retryTimer);
     ws = new WebSocket(WS_URL);
     ws.onopen = () => {
-      setStatus(true, 'connected to bridge');
-      log('connected');
+      attempt = 0;
+      connected = true;
+      renderStatus();
+      sysLog('connected');
     };
     ws.onclose = () => {
-      setStatus(false, 'disconnected, retrying...');
-      retryTimer = setTimeout(connect, 2000);
+      const delay = Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** attempt);
+      attempt++;
+      if (connected) sysLog('disconnected');
+      connected = false;
+      renderStatus('disconnected, retrying in ' + Math.round(delay / 1000) + 's...');
+      retryTimer = setTimeout(connect, delay);
     };
     ws.onerror = () => { /* onclose handles retry */ };
     ws.onmessage = (ev) => {
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type !== 'command') return;
-      log('<- ' + m.cmd + ' ' + JSON.stringify(m.args || {}));
+      const entry = logCommand(m);
+      if (paused) {
+        const error = 'The plugin is paused by the user. Ask them to press Resume in the plugin window.';
+        logResult(entry, { ok: false, error: 'paused' });
+        reply({ type: 'result', reqId: m.reqId, ok: false, error });
+        return;
+      }
+      pending.set(m.reqId, entry);
       // Forward to the main thread (which owns figma.*).
-      parent.postMessage({ pluginMessage: { type: 'command', reqId: m.reqId, cmd: m.cmd, args: m.args } }, '*');
+      toMain({ type: 'command', reqId: m.reqId, cmd: m.cmd, args: m.args });
     };
   }
 
-  // Results coming back from the main thread -> send to bridge.
+  // ---------- messages from the main thread ----------
+
+  function renderSelection(sel) {
+    const el = $('sel');
+    el.textContent = 'Selection: ';
+    if (!sel || !sel.length) { el.append('none'); return; }
+    sel.slice(0, 5).forEach((n, i) => {
+      if (i) el.append(', ');
+      el.append(n.name + ' ');
+      const a = document.createElement('a');
+      a.className = 'id';
+      a.textContent = n.id;
+      a.onclick = () => toMain({ type: 'focus', id: n.id });
+      el.append(a);
+    });
+    if (sel.length > 5) el.append(' +' + (sel.length - 5));
+  }
+
   onmessage = (ev) => {
     const m = ev.data && ev.data.pluginMessage;
     if (!m) return;
+    if (m.type === 'init') {
+      readCommands = new Set(m.readCommands || []);
+      $('file').textContent = 'File: ' + (m.fileName || '-');
+      renderSelection(m.selection);
+      return;
+    }
     if (m.type === 'selection') {
-      $('sel').textContent = 'Selection: ' + (m.selection.length
-        ? m.selection.map((n) => n.name + ' (' + n.id + ')').join(', ')
-        : 'none');
+      renderSelection(m.selection);
       return;
     }
     if (m.type !== 'result') return;
+    const entry = pending.get(m.reqId);
+    pending.delete(m.reqId);
+    if (entry) logResult(entry, m);
     const payload = { type: 'result', reqId: m.reqId, ok: m.ok, data: m.data, error: m.error };
     if (m.bytes) {
       payload.base64 = toBase64(m.bytes);
@@ -86,11 +294,25 @@
     if (m.files) {
       payload.files = m.files.map((f) => ({ name: f.name, mime: f.mime, base64: toBase64(f.bytes) }));
     }
-    log('-> ' + (m.ok ? 'ok' : 'error: ' + m.error));
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(payload));
+    reply(payload);
   };
 
-  $('close').onclick = () => parent.postMessage({ pluginMessage: { type: 'close' } }, '*');
+  // ---------- controls ----------
+
+  $('allowWrite').onchange = sendSettings;
+  $('allowExec').onchange = sendSettings;
+  $('pause').onclick = () => {
+    paused = !paused;
+    $('pause').textContent = paused ? 'Resume' : 'Pause';
+    sysLog(paused ? 'paused: agent calls are refused' : 'resumed');
+    renderStatus();
+  };
+  $('clear').onclick = () => { $('log').textContent = ''; };
+  $('close').onclick = () => toMain({ type: 'close' });
+
+  renderMode();
+  renderStatus('connecting...');
+  toMain({ type: 'ready' });
   connect();
 </script>
 </body>

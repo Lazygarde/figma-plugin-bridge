@@ -4,7 +4,7 @@
 // This file has access to `figma.*` but NOT to the network, so the UI iframe owns the WebSocket
 // and forwards every command here as { type: 'command', reqId, cmd, args }.
 
-figma.showUI(__html__, { width: 320, height: 240, title: 'Design Live Bridge' });
+figma.showUI(__html__, { width: 360, height: 440, title: 'Design Live Bridge', themeColors: true });
 
 type Args = Record<string, unknown>;
 
@@ -110,6 +110,21 @@ function toHex(c: { r: number; g: number; b: number; a?: number }): string {
   const h = (n: number) => Math.round(n * 255).toString(16).padStart(2, '0').toUpperCase();
   const a = c.a === undefined || c.a >= 1 ? '' : h(c.a);
   return `#${h(c.r)}${h(c.g)}${h(c.b)}${a}`;
+}
+
+/** Deep copy with every {r,g,b[,a]} color object turned into hex (paints, gradient stops, effects). */
+function hexColors(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(hexColors);
+  if (value && typeof value === 'object') {
+    const o = value as Record<string, unknown>;
+    if (typeof o.r === 'number' && typeof o.g === 'number' && typeof o.b === 'number' && Object.keys(o).every((k) => 'rgba'.includes(k))) {
+      return toHex(o as unknown as RGBA);
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(o)) out[k] = hexColors(v);
+    return out;
+  }
+  return value;
 }
 
 /** Make a variable value readable: colors -> hex, aliases -> { alias: "token/name" }. */
@@ -287,7 +302,13 @@ function propDefs(defs: ComponentPropertyDefinitions) {
 
 /** Component set summary. variantGroupProperties is derived from VARIANT definitions (the typed field is deprecated). */
 function describeSet(set: ComponentSetNode) {
-  const defs = set.componentPropertyDefinitions;
+  let defs: ComponentPropertyDefinitions = {};
+  let error: string | undefined;
+  try {
+    defs = set.componentPropertyDefinitions;
+  } catch (e) {
+    error = `Component set has errors in Figma: ${e instanceof Error ? e.message : String(e)}`;
+  }
   const variantGroupProperties: Record<string, string[]> = {};
   for (const [name, d] of Object.entries(defs)) {
     if (d.type === 'VARIANT') variantGroupProperties[name] = d.variantOptions ?? [];
@@ -300,6 +321,7 @@ function describeSet(set: ComponentSetNode) {
     variantGroupProperties,
     componentPropertyDefinitions: propDefs(defs),
     variants: set.children.filter((c): c is ComponentNode => c.type === 'COMPONENT').map(variantOf),
+    error,
   };
 }
 
@@ -370,7 +392,18 @@ const commands: Record<string, (args: Args | undefined) => Promise<CommandResult
   },
 
   async get_pages() {
-    return { data: figma.root.children.map((p) => ({ id: p.id, name: p.name, childCount: p.children.length })) };
+    // Under dynamic-page, children of a page that is not loaded cannot be read: childCount is omitted there.
+    return {
+      data: figma.root.children.map((p) => {
+        let childCount: number | undefined;
+        try {
+          childCount = p.children.length;
+        } catch (_e) {
+          childCount = undefined;
+        }
+        return { id: p.id, name: p.name, current: p === figma.currentPage, childCount };
+      }),
+    };
   },
 
   /** Thin layer tree (id/name/type/bounds). Cheap way for an agent to browse before fetching details. */
@@ -472,7 +505,8 @@ const commands: Record<string, (args: Args | undefined) => Promise<CommandResult
       bytes = await (node as SceneNode).exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: scale } });
       mime = 'image/png';
     }
-    return { data: { id: node.id, name: node.name, format: fmt, scale }, bytes, mime };
+    // SVG is vector: no scale (the file name then has no @Nx suffix).
+    return { data: { id: node.id, name: node.name, format: fmt, scale: fmt === 'SVG' ? undefined : scale }, bytes, mime };
   },
 
   /** Local variable collections (color / spacing / typography tokens), same value format as resolve_variables. */
@@ -499,7 +533,7 @@ const commands: Record<string, (args: Args | undefined) => Promise<CommandResult
     ]);
     return {
       data: {
-        paint: paint.map((s) => ({ id: s.id, name: s.name, paints: s.paints })),
+        paint: paint.map((s) => ({ id: s.id, name: s.name, paints: hexColors(s.paints) })),
         text: text.map((s) => ({
           id: s.id,
           name: s.name,
@@ -510,7 +544,7 @@ const commands: Record<string, (args: Args | undefined) => Promise<CommandResult
           textCase: s.textCase,
           textDecoration: s.textDecoration,
         })),
-        effect: effect.map((s) => ({ id: s.id, name: s.name, effects: s.effects })),
+        effect: effect.map((s) => ({ id: s.id, name: s.name, effects: hexColors(s.effects) })),
       },
     };
   },
@@ -619,11 +653,60 @@ const commands: Record<string, (args: Args | undefined) => Promise<CommandResult
   },
 };
 
+// Commands defined above are read-only. write.ts and ds.ts add write commands later (same code.js).
+const READ_COMMANDS = new Set(Object.keys(commands));
+
+// Safety switches set from the plugin UI. Off on every launch.
+const uiSettings = { allowWrite: false, allowExec: false };
+
 // ---------- message plumbing ----------
 
-figma.ui.onmessage = async (msg: CommandMessage | { type: 'close' }) => {
+type UiMessage =
+  | CommandMessage
+  | { type: 'close' }
+  | { type: 'settings'; allowWrite: boolean; allowExec: boolean }
+  | { type: 'focus'; id: string }
+  | { type: 'ready' };
+
+/** Select a node and zoom to it, switching page if needed (clicked id in the UI log). */
+async function focusNode(id: string): Promise<void> {
+  const node = await figma.getNodeByIdAsync(id);
+  if (!node || node.type === 'DOCUMENT') {
+    figma.notify(`Node not found: ${id}`);
+    return;
+  }
+  if (node.type === 'PAGE') {
+    await figma.setCurrentPageAsync(node);
+    return;
+  }
+  let page: BaseNode | null = node.parent;
+  while (page && page.type !== 'PAGE') page = page.parent;
+  if (page && page.type === 'PAGE' && page !== figma.currentPage) await figma.setCurrentPageAsync(page);
+  figma.currentPage.selection = [node as SceneNode];
+  figma.viewport.scrollAndZoomIntoView([node as SceneNode]);
+}
+
+figma.ui.onmessage = async (msg: UiMessage) => {
   if (msg.type === 'close') {
     figma.closePlugin();
+    return;
+  }
+  if (msg.type === 'settings') {
+    uiSettings.allowWrite = msg.allowWrite === true;
+    uiSettings.allowExec = msg.allowExec === true;
+    return;
+  }
+  if (msg.type === 'ready') {
+    figma.ui.postMessage({
+      type: 'init',
+      readCommands: [...READ_COMMANDS],
+      fileName: figma.root.name,
+      selection: figma.currentPage.selection.map((n) => thin(n, 0)),
+    });
+    return;
+  }
+  if (msg.type === 'focus') {
+    await focusNode(msg.id).catch((e) => figma.notify(String(e)));
     return;
   }
   if (msg.type !== 'command') return;
@@ -631,6 +714,15 @@ figma.ui.onmessage = async (msg: CommandMessage | { type: 'close' }) => {
   const handler = commands[msg.cmd];
   if (!handler) {
     figma.ui.postMessage({ type: 'result', reqId: msg.reqId, ok: false, error: `Unknown command: ${msg.cmd}` });
+    return;
+  }
+  const blocked = msg.cmd === 'exec' && !uiSettings.allowExec
+    ? 'exec is disabled in the plugin window. Ask the user to turn on "Allow exec".'
+    : !READ_COMMANDS.has(msg.cmd) && !uiSettings.allowWrite
+      ? `${msg.cmd} writes to the file, and writing is disabled in the plugin window. Ask the user to turn on "Allow write".`
+      : null;
+  if (blocked) {
+    figma.ui.postMessage({ type: 'result', reqId: msg.reqId, ok: false, error: blocked, blocked: true });
     return;
   }
   try {
