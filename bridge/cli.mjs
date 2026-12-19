@@ -4,13 +4,14 @@
 //   node cli.mjs ping
 //   node cli.mjs get_metadata '{"depth":3}'
 //   node cli.mjs get_node '{"id":"12:34","depth":4}'
+//   node cli.mjs get_node '{"id":"12:34","format":"simplified"}'
 //   node cli.mjs export_image '{"id":"12:34","scale":2}'
 
 const BRIDGE = process.env.BRIDGE_URL || 'http://127.0.0.1:3055';
 const [cmd, argsJson] = process.argv.slice(2);
 
 if (!cmd) {
-  console.error('usage: node cli.mjs <status|ping|get_selection|get_pages|get_metadata|get_node|export_image|get_variables|get_styles> [jsonArgs]');
+  console.error('usage: node cli.mjs <status|ping|get_selection|get_pages|get_metadata|get_node|export_image|get_variables|get_styles|get_component|get_annotations|get_reactions> [jsonArgs]');
   process.exit(1);
 }
 

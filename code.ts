@@ -97,6 +97,8 @@ interface ResolvedVariable {
   collection: string;
   type: string;
   remote: boolean;
+  description: string;
+  scopes: VariableScope[];
   codeSyntax?: Record<string, string | undefined>;
   valuesByMode: Record<string, unknown>;
 }
@@ -122,6 +124,25 @@ async function formatVarValue(v: VariableValue): Promise<unknown> {
   return v;
 }
 
+/** One readable shape for a variable, used by both resolve_variables and get_variables. */
+async function describeVariable(v: Variable, col: VariableCollection | null): Promise<ResolvedVariable> {
+  const modeName = new Map((col ? col.modes : []).map((m) => [m.modeId, m.name]));
+  const valuesByMode: Record<string, unknown> = {};
+  for (const [modeId, val] of Object.entries(v.valuesByMode)) {
+    valuesByMode[modeName.get(modeId) ?? modeId] = await formatVarValue(val);
+  }
+  return {
+    name: v.name,
+    collection: col ? col.name : '',
+    type: v.resolvedType,
+    remote: v.remote,
+    description: v.description,
+    scopes: v.scopes,
+    codeSyntax: v.codeSyntax as Record<string, string | undefined>,
+    valuesByMode,
+  };
+}
+
 async function resolveVariableId(id: string): Promise<VarLookup> {
   const cached = varCache.get(id);
   if (cached) return cached;
@@ -130,19 +151,7 @@ async function resolveVariableId(id: string): Promise<VarLookup> {
     const v = await figma.variables.getVariableByIdAsync(id);
     if (v) {
       const col = await figma.variables.getVariableCollectionByIdAsync(v.variableCollectionId);
-      const modeName = new Map((col ? col.modes : []).map((m) => [m.modeId, m.name]));
-      const valuesByMode: Record<string, unknown> = {};
-      for (const [modeId, val] of Object.entries(v.valuesByMode)) {
-        valuesByMode[modeName.get(modeId) ?? modeId] = await formatVarValue(val);
-      }
-      out = {
-        name: v.name,
-        collection: col ? col.name : '',
-        type: v.resolvedType,
-        remote: v.remote,
-        codeSyntax: v.codeSyntax as Record<string, string | undefined>,
-        valuesByMode,
-      };
+      out = await describeVariable(v, col);
     }
   } catch (_e) {
     // keep unresolved
@@ -237,6 +246,100 @@ function sniffImage(b: Uint8Array): { ext: string; mime: string } {
     return { ext: 'webp', mime: 'image/webp' };
   }
   return { ext: 'bin', mime: 'application/octet-stream' };
+}
+
+// ---------- components / annotations / reactions (read-only) ----------
+
+/** Every node of a subtree (root included), capped at MAX_WALK. */
+function flattenTree(root: BaseNode): { nodes: BaseNode[]; truncated: boolean } {
+  const nodes: BaseNode[] = [];
+  const walk = (n: BaseNode) => {
+    if (nodes.length >= MAX_WALK) return;
+    nodes.push(n);
+    if ('children' in n) for (const c of n.children) walk(c);
+  };
+  walk(root);
+  return { nodes, truncated: nodes.length >= MAX_WALK };
+}
+
+/** Name of a node by id, or null if it cannot be read (e.g. removed node). */
+async function nodeNameOf(id: string): Promise<string | null> {
+  try {
+    const n = await figma.getNodeByIdAsync(id);
+    return n ? n.name : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function variantOf(c: ComponentNode) {
+  return { id: c.id, name: c.name, variantProperties: c.variantProperties, width: c.width, height: c.height };
+}
+
+/** Plain JSON of a component property definitions map (name -> type, default, options). */
+function propDefs(defs: ComponentPropertyDefinitions) {
+  const out: Record<string, { type: string; defaultValue: string | boolean; variantOptions?: string[]; preferredValues?: InstanceSwapPreferredValue[] }> = {};
+  for (const [name, d] of Object.entries(defs)) {
+    out[name] = { type: d.type, defaultValue: d.defaultValue, variantOptions: d.variantOptions, preferredValues: d.preferredValues };
+  }
+  return out;
+}
+
+/** Component set summary. variantGroupProperties is derived from VARIANT definitions (the typed field is deprecated). */
+function describeSet(set: ComponentSetNode) {
+  const defs = set.componentPropertyDefinitions;
+  const variantGroupProperties: Record<string, string[]> = {};
+  for (const [name, d] of Object.entries(defs)) {
+    if (d.type === 'VARIANT') variantGroupProperties[name] = d.variantOptions ?? [];
+  }
+  return {
+    id: set.id,
+    name: set.name,
+    description: set.description,
+    documentationLinks: set.documentationLinks.map((l) => l.uri),
+    variantGroupProperties,
+    componentPropertyDefinitions: propDefs(defs),
+    variants: set.children.filter((c): c is ComponentNode => c.type === 'COMPONENT').map(variantOf),
+  };
+}
+
+/** Category of an annotation, cached per call. */
+const categoryCache = new Map<string, { id: string; label: string; color: string } | null>();
+async function categoryOf(id: string): Promise<{ id: string; label: string; color: string } | null> {
+  if (categoryCache.has(id)) return categoryCache.get(id) ?? null;
+  let out: { id: string; label: string; color: string } | null = null;
+  try {
+    const c = await figma.annotations.getAnnotationCategoryByIdAsync(id);
+    if (c) out = { id: c.id, label: c.label, color: c.color };
+  } catch (_e) {
+    // unknown category: leave null
+  }
+  categoryCache.set(id, out);
+  return out;
+}
+
+interface ActionOut {
+  type: string;
+  navigation?: string;
+  destinationId?: string | null;
+  destinationName?: string | null;
+  transition?: { type: string; duration: number } | null;
+  url?: string;
+  openInNewTab?: boolean;
+}
+
+async function formatAction(a: Action): Promise<ActionOut> {
+  if (a.type === 'NODE') {
+    return {
+      type: a.type,
+      navigation: a.navigation,
+      destinationId: a.destinationId,
+      destinationName: a.destinationId ? await nodeNameOf(a.destinationId) : null,
+      transition: a.transition ? { type: a.transition.type, duration: a.transition.duration } : null,
+    };
+  }
+  if (a.type === 'URL') return { type: a.type, url: a.url, openInNewTab: a.openInNewTab };
+  return { type: a.type };
 }
 
 // ---------- commands ----------
@@ -372,26 +475,19 @@ const commands: Record<string, (args: Args | undefined) => Promise<CommandResult
     return { data: { id: node.id, name: node.name, format: fmt, scale }, bytes, mime };
   },
 
-  /** Local variable collections (color / spacing / typography tokens) with values per mode. */
+  /** Local variable collections (color / spacing / typography tokens), same value format as resolve_variables. */
   async get_variables() {
     const collections = await figma.variables.getLocalVariableCollectionsAsync();
     const variables = await figma.variables.getLocalVariablesAsync();
-    return {
-      data: collections.map((c) => ({
-        id: c.id,
-        name: c.name,
-        modes: c.modes,
-        variables: variables
-          .filter((v) => v.variableCollectionId === c.id)
-          .map((v) => ({
-            id: v.id,
-            name: v.name,
-            type: v.resolvedType,
-            scopes: v.scopes,
-            valuesByMode: v.valuesByMode,
-          })),
-      })),
-    };
+    const data = [];
+    for (const c of collections) {
+      const items = [];
+      for (const v of variables.filter((x) => x.variableCollectionId === c.id)) {
+        items.push({ id: v.id, ...(await describeVariable(v, c)) });
+      }
+      data.push({ id: c.id, name: c.name, modes: c.modes, variables: items });
+    }
+    return { data };
   },
 
   /** Local paint / text / effect styles (e.g. drop shadows). */
@@ -417,6 +513,109 @@ const commands: Record<string, (args: Args | undefined) => Promise<CommandResult
         effect: effect.map((s) => ({ id: s.id, name: s.name, effects: s.effects })),
       },
     };
+  },
+
+  /** Component set (variants + Compose-style props), component (variant or standalone) or instance (main, props, overrides). */
+  async get_component(args) {
+    const node = await resolveNode(args);
+    if (node.type === 'COMPONENT_SET') {
+      return { data: describeSet(node) };
+    }
+    if (node.type === 'COMPONENT') {
+      // Never read componentPropertyDefinitions on a variant: it throws. The set has them.
+      const parent = node.parent;
+      const set = parent && parent.type === 'COMPONENT_SET' ? (parent as ComponentSetNode) : null;
+      return {
+        data: {
+          id: node.id,
+          name: node.name,
+          type: node.type,
+          key: node.key,
+          remote: node.remote,
+          description: node.description,
+          documentationLinks: node.documentationLinks.map((l) => l.uri),
+          variantProperties: node.variantProperties,
+          componentPropertyDefinitions: set ? null : propDefs(node.componentPropertyDefinitions),
+          parentSet: set ? describeSet(set) : null,
+        },
+      };
+    }
+    if (node.type === 'INSTANCE') {
+      const main = await node.getMainComponentAsync();
+      let mainOut: unknown = null;
+      if (main) {
+        const mainSet = main.parent && main.parent.type === 'COMPONENT_SET' ? main.parent : null;
+        mainOut = {
+          id: main.id,
+          name: main.name,
+          key: main.key,
+          remote: main.remote,
+          description: main.description,
+          parentSetName: mainSet ? mainSet.name : null,
+        };
+      }
+      const componentProperties: Record<string, { type: string; value: string | boolean }> = {};
+      for (const [name, p] of Object.entries(node.componentProperties)) {
+        componentProperties[name] = { type: p.type, value: p.value };
+      }
+      const overrides = [];
+      for (const o of node.overrides) {
+        overrides.push({ id: o.id, nodeName: await nodeNameOf(o.id), overriddenFields: o.overriddenFields });
+      }
+      return {
+        data: {
+          id: node.id,
+          name: node.name,
+          type: node.type,
+          main: mainOut,
+          variantProperties: node.variantProperties,
+          componentProperties,
+          overrides,
+        },
+      };
+    }
+    throw new Error('get_component needs an instance, component or component set id.');
+  },
+
+  /** Dev-handoff notes (annotations) on a node and its subtree. */
+  async get_annotations(args) {
+    const root = await resolveNode(args);
+    const { nodes, truncated } = flattenTree(root);
+    const items = [];
+    for (const n of nodes) {
+      if (!('annotations' in n)) continue;
+      for (const a of (n as AnnotationsMixin).annotations) {
+        items.push({
+          nodeId: n.id,
+          nodeName: n.name,
+          label: a.label ?? null,
+          labelMarkdown: a.labelMarkdown ?? null,
+          properties: (a.properties ?? []).map((p) => p.type),
+          category: a.categoryId ? await categoryOf(a.categoryId) : null,
+        });
+      }
+    }
+    categoryCache.clear();
+    return { data: { root: { id: root.id, name: root.name }, truncated, items } };
+  },
+
+  /** Prototype reactions (trigger + actions) on a node and its subtree. */
+  async get_reactions(args) {
+    const root = await resolveNode(args);
+    const { nodes, truncated } = flattenTree(root);
+    const items = [];
+    for (const n of nodes) {
+      if (!('reactions' in n)) continue;
+      const reactions = (n as ReactionMixin).reactions;
+      if (!reactions || reactions.length === 0) continue;
+      for (const r of reactions) {
+        const acts = r.actions ?? (r.action ? [r.action] : []);
+        const actions = [];
+        for (const a of acts) actions.push(await formatAction(a));
+        items.push({ nodeId: n.id, nodeName: n.name, trigger: r.trigger, actions });
+      }
+    }
+    return { data: { root: { id: root.id, name: root.name }, truncated, items } };
   },
 };
 

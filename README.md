@@ -11,7 +11,7 @@ Agent ──MCP──> bridge/mcp.mjs ──HTTP──> bridge/server.mjs ──
 | Thư mục | Vai trò | Ai cần |
 |---|---|---|
 | `manifest.json`, `code.ts`, `ui.html` | Figma plugin "Design Live Bridge" (chạy trong Figma Desktop) | Mỗi dev, 1 lần |
-| `bridge/` | Server local + MCP server (11 tool `figma_*`) | Tự chạy, không cần làm gì |
+| `bridge/` | Server local + MCP server (14 tool `figma_*`) | Tự chạy, không cần làm gì |
 | `agent-plugin/` | Plugin cho agent: skill `figma-to-compose`, rule, cấu hình MCP | Cài bằng `install.sh` |
 | `templates/`, `scripts/` | Template cho repo app, script cài đặt | |
 
@@ -119,11 +119,14 @@ Gỡ: `./scripts/uninstall.sh` (tất cả agent) hoặc `./scripts/uninstall.sh
 | `figma_ping` | Kiểm tra kết nối, tên file, page, số node đang chọn |
 | `figma_get_selection`, `figma_get_pages` | Node đang chọn, danh sách page |
 | `figma_get_metadata` | Cây layer gọn (id, tên, loại, kích thước) |
-| `figma_get_node` | Thuộc tính đầy đủ (REST JSON); mặc định resolve variable thành tên token |
+| `figma_get_node` | Thuộc tính đầy đủ (REST JSON); mặc định resolve variable thành tên token. `format: "simplified"` trả bản gọn, ít token hơn |
 | `figma_resolve_variables` | Tra VariableID → tên token, giá trị theo mode, `codeSyntax` |
 | `figma_export_image` | Render node ra PNG/JPG/SVG, trả về đường dẫn file |
 | `figma_list_image_fills`, `figma_export_image_fills` | Liệt kê và tải ảnh gốc của image fill (hoa văn, ảnh nền) |
-| `figma_get_variables`, `figma_get_styles` | Variables và styles local của file |
+| `figma_get_variables`, `figma_get_styles` | Variables (hex, alias, `codeSyntax`, tên mode) và styles local của file |
+| `figma_get_component` | Component set: variant, property (map sang tham số state của Compose); instance: main component, property, overrides |
+| `figma_get_annotations` | Ghi chú dev handoff (annotation) trong cây node |
+| `figma_get_reactions` | Tương tác prototype: trigger, điều hướng tới đâu, transition |
 
 File xuất ra nằm trong `out/` của thư mục clone (ảnh node) và `out/fills/` (ảnh gốc của image fill). Có thể đổi bằng biến môi trường `OUT_DIR`.
 
@@ -133,6 +136,7 @@ File xuất ra nằm trong `out/` của thư mục clone (ảnh node) và `out/f
 cd bridge
 PORT=3056 node server.mjs &      # hoặc terminal khác
 PORT=3056 node smoke-test.mjs    # plugin giả lập, kiểm tra HTTP + MCP
+node test-simplify.mjs           # kiểm tra format simplified trên fixture
 ```
 
 CLI để test từng lệnh: `node bridge/cli.mjs ping`, `node bridge/cli.mjs get_node '{"id":"12:34"}'`.

@@ -10,3 +10,6 @@ code.js
 .DS_Store
 .idea/
 .install-agents
+
+# Real Figma captures (may hold private design data)
+bridge/fixtures/real-*.json
